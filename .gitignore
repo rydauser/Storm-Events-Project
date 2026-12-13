@@ -3,3 +3,7 @@
 .RData
 .Ruserdata
 Data/
+storm_events.sqlite
+*_cache/
+*_files/
+.quarto/
