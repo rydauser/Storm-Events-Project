@@ -112,13 +112,9 @@ Read the symbols as crow's feet: `||` means exactly one, `o{` means zero or more
 
 ### Normalization
 
-The raw *details* file is one wide table with 50+ columns in which the same facts are repeated on every row. That causes three problems: wasted space, update anomalies (a fix has to be made in many rows), and inconsistency (the same value spelled two ways). Moving each repeated fact to the table for the thing it describes removes them.
+It is necessary to perform some normalization steps onto the raw data files as there are many inconsistencies in the data files, facts are repeated on multiple rows and there is a significant amount of wasted space. It is important to clean this up to make the data easier to read and also render faster.
 
-A state's name and FIPS code depend only on the state, yet they repeat on hundreds of thousands of rows. Events now store a small integer key instead. About 50 distinct values repeated on every row. A lookup table stores each spelling once, so a typo cannot create a second "Hail". These describe the *episode*, not the individual event, and repeat on every event in the episode. The narrative is the largest repeated text field. I verified each episode lies in exactly one state, which is what makes this move valid. Zone name, forecast office, time zone (from `ugc_areas.csv`). Facts about a place, not about a storm, stored once per zone. One row per person who died (separate NOAA file). An event can have many fatalities, a one-to-many relationship that cannot fit in a single event row without repeating the event.
-
-Columns that duplicated other information were not carried over: the split date parts (`BEGIN_YEARMONTH`, `BEGIN_DAY`, `BEGIN_TIME`, and the end equivalents) and `YEAR`/`MONTH_NAME` are all derivable from the datetime; and the audit columns (`LAST_MOD_*`, `LAST_CERT_*`, `ADDCORR_*`) do not describe storms.
-
-The result is close to third normal form: in each table the non-key columns depend on the key, the whole key, and (with one deliberate exception) nothing but the key. The exception is that `events` keeps `cz_type`, `cz_fips`, and `cz_name` exactly as NOAA recorded them, even though `zones` holds the same information for matched zones, because a handful of events have no matching zone and those values would otherwise be lost. The full `CREATE TABLE` statements, with primary keys, foreign keys, and `NOT NULL` constraints, are in `schema.sql`.
+Info that is repeated or has multiple distinct values is either stored on a key or given put in a table with one distinct spelling so that it is consistent across the data.
 
 ## Cleaning and loading
 
@@ -126,9 +122,7 @@ Everything from here to the data checks builds `storm_events.sqlite`. The databa
 
 ### Step 1: Setup and configuration
 
-**What:** load the packages, name the years, folders, and files used, and define a small `check()` function.
-
-**Why:** keeping every path and the year range in one place means changing `YEARS` is the only edit needed to analyze different years. `check()` stops the run with a plain-English message, which is much easier to debug than a cryptic error later. The two `check()` calls at the end make sure the schema file and the zone file are present *before* any work is done, so a missing file fails immediately rather than after minutes of processing.
+This loads the package, names the years, folders, and files used and then defines a `check` function. This is so that if you want to check different years the analysis only has to check the year part of the data. Checks are added so that if something goes wrong, such as a missing file, it will immediately stop.
 
 ```{r}
 suppressPackageStartupMessages({
@@ -157,9 +151,7 @@ check(file.exists(UGC_FILE), paste0(UGC_FILE, " not found. Put ugc_areas.csv in 
 
 ### Step 2: Read the raw files
 
-**What:** find every details and fatalities file for the chosen years in `Data/raw/`, read them, and stack the years into one table each. `clean_names()` turns `BEGIN_DATE_TIME` into `begin_date_time`, which is easier to type and consistent.
-
-**Why everything is read as text:** different years can be guessed as different column types (for example, a column that happens to be blank in one year). Combining years with mismatched types fails or, worse, silently converts values. Reading everything as text and converting each column on purpose in the later steps avoids both problems. `read_csv()` reads the compressed `.csv.gz` files directly, so nothing needs unzipping. The script also insists on finding exactly one file per year, so a missing download is caught here.
+Reads the details and fatalities files for the chosen years and then stacks the years into tables, one table per year. Also changes the variable `BEGIN_DATE_TIME` and puts it into lowercase to make it easier to read/type.
 
 ```{r}
 read_raw <- function(type) {
@@ -186,13 +178,7 @@ message("  fatalities rows: ", format(nrow(fatalities_raw), big.mark = ","))
 
 ### Step 3: Helper functions
 
-`tidy_text`: trims stray spaces, collapses repeated spaces, and converts empty strings to missing (`NA`). **Why:** "missing" then has exactly one representation, and `"CST-6 "` can never fail to match `"CST-6"`.
-
-`parse_damage()`; converts text such as `"10.00K"`, `"1.5M"`, and `"2B"` to dollars by reading the number and multiplying by 1,000, 1,000,000, or 1,000,000,000 for K, M, or B. **Why:** a value that does not fit this pattern becomes missing *and is reported* rather than being silently guessed.
-
-`parse_dt()`: and `fmt_dt()` read NOAA's `25-OCT-23 02:30:00` dates (it also accepts month/day/year forms in case a file was re-saved by Excel) and write them back out as `YYYY-MM-DD HH:MM:SS`. **Why:** SQLite has no date type, and this ISO format sorts correctly as plain text.
-
-`TZ_STD`: lists the standard-time offset of each time-zone abbreviation used in `ugc_areas.csv`, and `run_sql_file()` runs `schema.sql` one statement at a time because the database interface executes only one statement per call.
+This chunk creates several tools that will be used later, they are used to trim white space, convert text such as "1.5M" into a numerical value, standardizes all of the dates as "YYYY-MM-DD HH-MM-SS" so it consistent and can be organized and filed. And finally the last tool lists the standard offset of each time-zone.
 
 ```{r}
 # Trim stray spaces, collapse repeated spaces, and turn "" into NA, so that
@@ -252,9 +238,7 @@ A lookup table holds a short list of values once so that other tables can refer 
 
 #### States, territories, and bodies of water
 
-**What:** build the `states` table. NOAA's `STATE` column holds 50 states plus the District of Columbia, four territories, and 13 bodies of water (the Great Lakes, the Gulf of Mexico, and marine areas).
-
-**Decision: keep all of them, and label each one** in `area_type` (`state`, `district`, `territory`, or `water`). **Why:** they contain real events and real deaths (waterspouts, marine thunderstorm wind), so deleting them would understate totals. Labelling them lets any analysis about land states filter `area_type = 'state'`. Each also gets its 2-letter National Weather Service code, which is how events are linked to zones in Step 5. The script stops with the list of names if a state value is not in the lookup, so a new area in other years is noticed instead of silently dropped.
+This chunk builds the states table, the NOAA data has 50 states, the District of Columbia, 4 territories, and 13 bodies of water, all of them were kept and listed in the table. They are each given the 2-letter National Service code to keep track of them, also fix some inconsistent spellings.
 
 ```{r}
 ## 3a. states keep territories and bodies of water, but LABEL them
@@ -315,7 +299,7 @@ states_df <- states_seen |>
 
 #### Event types
 
-**What:** build the `event_types` table from the roughly 50 distinct event types. **Why:** each type name is repeated on hundreds of thousands of rows in the raw data; storing it once means a typo cannot create a second "Hail". The check stops the script if two names differ only by capitalization, since those would almost certainly be the same thing.
+Builds the event type table from the approximately 50 different types of events in the data. 
 
 ```{r}
 ## 3b. event_types
@@ -330,9 +314,7 @@ event_types_df <- tibble(event_type_id   = seq_along(event_types_seen),
 
 #### Zones (from `ugc_areas.csv`)
 
-**What:** build the `zones` table from the National Weather Service zone file, which has one row per county, forecast zone, or marine zone, along with its forecast office and time zone.
-
-**Why one row per zone:** the file also contains *older versions* of zones whose boundaries changed (those rows have a `valid_to_date`). The code keeps one row per state, zone type, and zone number, preferring the current version. This matters because we later join events to zones, and a join to duplicated zones would duplicate events. The time-zone abbreviation (`EST`, `CST`, ...) is converted to hours from UTC with the `TZ_STD` lookup.
+Builds the zone table from the National Weather Service zone file, contains one row per county, forecast zone, or marine zone along with the forecast office and time zone. The reason why it is done in one per row is so that later on any joining of events to zones does not cause any duplications. 
 
 ```{r}
 ## 3c. zones (from ugc_areas.csv)
@@ -362,13 +344,11 @@ check(!anyNA(zones_df$std_utc_offset),
 
 #### Duplicates, numbers, damage, and coordinates
 
-**Duplicates:** rows with a repeated `event_id` are removed, and the number removed is printed. An event ID must be unique because it is the table's primary key.
+Rows with a repeated event ID are deleted and the number is removed. The event ID must be unique so that it can function as the table's primary key.
 
-**Numbers:** injuries, deaths, magnitude, and tornado size are converted from text to numbers.
+The injuries, death, magnitude and tornado size variables are all converted from text to numbers. A missing value is left as Null, this is because there are entries where there is zero as an actual input, such as zero dollars in damage caused by an event. So it is important for them to be recognized as different occurrences. 
 
-**Damage and what "missing" means:** the text is converted to dollars with `parse_damage()`. A missing value is **kept as `NULL`, not turned into 0.** In NOAA's data a blank means "no estimate was entered," while `0.00K` means "damage was estimated at zero." Both are very common (see the table in the results section), so they are different facts. Converting blanks to 0 would claim we know there was no damage. An analysis must therefore choose on purpose: `SUM(damage_property)` ignores unknowns (so it effectively treats them as 0 in a total), and `COUNT(damage_property)` says how many events had an estimate.
-
-**Coordinates:** latitude outside ±90 or longitude outside ±180 is impossible, so it is set to missing. Missing coordinates themselves are common and valid, since many events apply to a whole zone.
+Latitude outside of plus or minus 90 degrees and longitude outside of plus or minus 180 degrees is set to missing as it is not possible. Missing coordinates are fairly common as some events apply to an entire zone.
 
 ```{r}
 message("Cleaning events ...")
@@ -404,9 +384,7 @@ details <- details |>
 
 #### Linking each event to a zone
 
-**What:** attach each event to its row in `zones` using the state, the zone type, and the zone number.
-
-**Why:** this gives every event a standard place to point at, and it is what lets `ugc_areas.csv` repair and cross-check the time zone in the next step. Two details matter. First, marine areas are coded `Z` in the events file but are `MarineZone` in the zone file, so the zone type is built from both the area type and `CZ_TYPE`. Second, the join must not change the number of events, so the code stops if it does. Events whose zone is not found (a few dozen out of about 446,000) keep `zone_id = NULL` instead of being thrown away.
+Attach each event to its row in `zones` using the state, zone type, and zone number. This gives every event a standard zone to point at which then allows the `ugc_areas.csv` check the time zone later.
 
 ```{r}
 ## 4c. Link each event to a zone (needed for the time-zone repair)
@@ -433,14 +411,13 @@ message("  events matched to a zone: ", sum(!is.na(details$zone_id)), " of ", nr
 
 #### Time zones
 
-**What:** `CZ_TIMEZONE` mixes forms such as `CST-6`, `CDT-5`, and `GST10`. The code turns each into an integer `utc_offset_hours`.
-
-**Why this rule:** the number is already the offset in effect for that event (`CDT-5` is daylight time, UTC−5), so the number is kept and the letters dropped. `GST10` (Guam) lost its `+` sign. An unsigned offset is treated as positive only for `GST` (east of UTC); every other U.S. zone is west of UTC and so negative. Anything outside −12 to +14 hours is impossible and treated as unreadable.
+Standardizes the time zone differences by turning them into offset hours from the UTC time zone. 
 
 **How `ugc_areas.csv` is used:**
 
-1.  **Repair:** if an event's time zone is missing or unreadable, the zone's standard-time offset fills it in. (Because that is standard time, a repaired summer event could be one hour off where daylight time is observed. The count of repaired rows is printed.)
-2.  **Cross-check:** the recorded time zone is compared with the zone's time zone, after mapping daylight forms to standard (`CDT` to `CST`), so daylight time alone is never flagged. The disagreements that remain are in counties split between two time zones (parts of Indiana, Kentucky, and the Dakotas, for example). They are **kept as recorded**, because the forecast office's record for that specific event is better evidence than a zone-wide default.
+1. Repair: if an event's time zone is missing or unreadable, the zone's standard-time offset fills it in. (Because that is standard time, a repaired summer event could be one hour off where daylight time is observed. The count of repaired rows is printed.)
+
+2. Cross check: the recorded time zone is compared with the zone's time zone, after mapping daylight forms to standard (`CDT` to `CST`), so daylight time alone is never flagged. The disagreements that remain are in counties split between two time zones (parts of Indiana, Kentucky, and the Dakotas, for example). They are kept as recorded, because the forecast office's record for that specific event is better evidence than a zone-wide default.
 
 ```{r}
 ## 4d. Time zone -> integer hours from UTC
@@ -481,9 +458,7 @@ check(!anyNA(details$utc_offset_hours),
 
 #### Dates and UTC
 
-**What:** parse the begin and end times, then compute a UTC version as *local time minus the offset* (10:00 at UTC−6 is 16:00 UTC).
-
-**Why store both:** local time answers "what time of day do storms hit?" while UTC makes events from different time zones comparable and sortable. The code stops if any non-blank date fails to parse, because a silently missing date would corrupt later results.
+Parses the begin and end times and then computes a UTC version as local time minus the offset, this makes events across different time zones easier to compare.
 
 ```{r}
 ## 4e. Dates
@@ -506,9 +481,7 @@ details <- details |>
 
 #### Episodes and the final events table
 
-**What:** an *episode* is a larger weather situation that contains many events. In the raw data the state, forecast office, and the long episode narrative are repeated on every event row of the episode, which is the redundancy normalization removes. This step collapses them to one row per episode and selects the columns that belong in `events`.
-
-**Why this is valid:** moving the state to the episode is only correct if each episode lies in exactly one state, so the code **verifies that assumption** and stops if it is false. A few episodes have slightly different narrative text on different rows; the first non-missing text is kept and the number of affected episodes is printed.
+An episode is a larger weather situation that contains many events. This step collapsed repeat entries across different rows into one row per episode. Also verifies if the episode happens only in one state and stops if that check is false.
 
 ```{r}
 ## 4f. Episodes: one row per episode
@@ -538,9 +511,7 @@ events_df <- details |>
 
 ### Step 6: Clean the fatalities
 
-**What:** clean NOAA's separate fatalities file: convert IDs and ages to integers, standardize type (`D` direct or `I` indirect) and sex (`M`/`F`) to capitals, parse the date, and remove duplicate fatality IDs.
-
-**Why:** values that are not `M` or `F` become missing, and ages outside 0--120 are treated as entry errors and set to missing. Finally, a fatality must point to an event that was loaded (a foreign key), so any fatality without a matching event is dropped and *counted*. The count is printed rather than hidden.
+Converts IDs and ages into integers, standardizes type and sex to capital letters, and removes any duplicate IDs. 
 
 ```{r}
 message("Cleaning fatalities ...")
@@ -574,9 +545,7 @@ fatalities_df <- fatalities_df[!orphans, ]
 
 ### Step 7: Build the database
 
-**What:** delete any old database file, create the tables by running `schema.sql`, and load the data.
-
-**Why the order matters:** tables are loaded *parents before children* (states, event types, zones, then episodes, events, and finally fatalities) so that every foreign key points at a row that already exists. The loading is wrapped in a transaction, which makes it all-or-nothing and much faster. Foreign keys are switched on by `schema.sql`, so the database itself rejects a broken reference.
+Deletes old data base file, and then creates the tables by running the `schema.sql`, and loads the data. The parents are loaded before children (states, event types, zones, then episodes, events, and finally fatalities) so every foreign key points at a row/table that already exists.
 
 ```{r}
 message("Building ", DB_PATH, " ...")
@@ -598,9 +567,16 @@ dbWithTransaction(con, {
 
 ### Step 8: Data checks
 
-After loading, the code verifies eight properties of the database. Each uses `stopifnot()` with a message, so a failure **stops the render** and names the problem.
+After loading, code verifies eight properties of the database to make sure that it is correctly loaded and there are no problems. The eight properties are:
 
-Properties that must hold 1). Rows loaded match the raw files: distinct `event_id` and `episode_id` counts, and the number of cleaned fatalities \| 2). Every fatality's `event_id` exists in `events` \| 3). No negative damage, injuries, or deaths \| 4). No event ends before it begins (compared in UTC) \| 5). SQLite's `PRAGMA foreign_key_check` finds no broken references \| 6). Every `utc_offset_hours` is present and between −12 and 14 \| 7). Every event begins in one of the requested years (2007--2013) \| \| 8 \| `area_type` and fatality sex contain only allowed values \|
+1). Rows loaded match the raw files: distinct event id and episode id, etc.
+2). Every fatalities `event_id` exists in `events`.
+3). There are no instances of negative damage, injuries or deaths.
+4). No event ends before it begins (in UTC).
+5). There are no broken references.
+6). The UTC offset is present and correct (between -12 and 14 hours).
+7). Every event begins in one of the years of interest (2007-2013).
+8). `area type` and fatality sex contain only allowed values.
 
 ```{r}
 message("Running data checks ...")
@@ -660,9 +636,9 @@ print(dbGetQuery(con, "
   SELECT 'fatalities',    COUNT(*) FROM fatalities"))
 ```
 
-## What the cleaning produced
+#Demonstration of Cleaning
 
-The tables below query the finished database to show the effect of the decisions above.
+The next section demonstrates the effects of the data cleanup, and why each step was important with a quick demonstration.
 
 **Damage: no estimate versus an estimate of zero.** Both are common, which is why blanks are not converted to 0.
 
@@ -715,7 +691,6 @@ knitr::kable(dbGetQuery(con, "
   format.args = list(big.mark = ","))
 ```
 
-## Example analysis
 
 ```{r}
 knitr::kable(dbGetQuery(con, "
@@ -731,6 +706,156 @@ knitr::kable(dbGetQuery(con, "
   format.args = list(big.mark = ","))
 ```
 
+
+## Queries
+
+The questions below are written in `queries.sql`, each preceded by a comment stating the question it answers. This report reads that file and runs every `SELECT` in it against the finished database, so the SQL shown here is exactly the SQL in the repository. The set covers joins across up to four tables (Q1, Q2, Q4--Q8), `GROUP BY` aggregations (Q1--Q3, Q5--Q8), a `HAVING` filter (Q5), and a subquery (Q4).
+
+```{r}
+# Split the file into statements, keep those that start with a "-- Qn:" comment
+# and contain a SELECT, show the question and SQL, then run it and show the result.
+all_lines <- readLines("queries.sql", warn = FALSE)
+stmts <- strsplit(paste(all_lines, collapse = "\n"), ";")[[1]]
+
+for (s in stmts) {
+  ln <- strsplit(s, "\n")[[1]]
+  qi <- grep("^\\s*-- Q[0-9]+", ln)
+  if (length(qi) == 0) next                       # header or index section
+  ln <- ln[qi[1]:length(ln)]
+  is_comment <- grepl("^\\s*--", ln)
+  question <- paste(sub("^\\s*--\\s?", "", ln[is_comment]), collapse = " ")
+  sql      <- paste(ln[!is_comment], collapse = "\n")
+  if (!grepl("^\\s*SELECT", sql, ignore.case = TRUE)) next
+
+  res <- dbGetQuery(con, sql)
+  cat("\n**", question, "**\n\n", sep = "")
+  cat("```sql\n", trimws(sql), "\n```\n\n", sep = "")
+  cat(knitr::kable(res, format = "markdown",
+                   format.args = list(big.mark = ",", scientific = FALSE)),
+      sep = "\n")
+  cat("\n")
+}
+```
+
+### Indexes and `EXPLAIN QUERY PLAN`
+
+An index is a sorted structure that lets the database jump straight to matching rows instead of reading the whole table. `schema.sql` already indexes the foreign keys used in joins. Three more are created here for specific questions:
+
+1). `idx_episodes_state` on `episodes(state_id)`: the state is stored on the episode, so "all events in one state" must first find that state's episodes.
+
+2). `idx_events_damage` on `events(damage_property)`: ranking or filtering by damage (as in 
+
+3). `idx_events_cz_name` on `events(cz_name COLLATE NOCASE)`: county lookups that ignore capitalization (used by the lookup function below).
+
+To prove an index is used, `EXPLAIN QUERY PLAN` asks SQLite how it would run a query without running it. The word `SCAN` means it reads every row of a table, and `SEARCH ... USING INDEX` means it jumps straight to the matching rows. The chunk below drops the index, shows the plan, creates the index, and shows the plan again, for the same query.
+
+```{r}
+#explanation and setup of the query plan
+plan <- function(sql) dbGetQuery(con, paste("EXPLAIN QUERY PLAN", sql))$detail
+
+# Query 1: all events in one state (7 stands for any state_id)
+sql_state <- "SELECT e.event_id
+              FROM episodes ep
+              JOIN events e ON e.episode_id = ep.episode_id
+              WHERE ep.state_id = 7"
+
+dbExecute(con, "DROP INDEX IF EXISTS idx_episodes_state")
+state_before <- plan(sql_state)
+dbExecute(con, "CREATE INDEX idx_episodes_state ON episodes(state_id)")
+state_after  <- plan(sql_state)
+
+# Query 2: the ten largest damage values
+sql_damage <- "SELECT event_id, damage_property FROM events
+               WHERE damage_property > 1000000
+               ORDER BY damage_property DESC LIMIT 10"
+
+dbExecute(con, "DROP INDEX IF EXISTS idx_events_damage")
+damage_before <- plan(sql_damage)
+dbExecute(con, "CREATE INDEX idx_events_damage ON events(damage_property)")
+damage_after  <- plan(sql_damage)
+
+dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_events_cz_name
+                ON events(cz_name COLLATE NOCASE)")
+
+knitr::kable(data.frame(
+  query = rep(c("events in one state", "largest damage"), each = 2),
+  when  = rep(c("before index", "after index"), times = 2),
+  plan  = c(paste(state_before,  collapse = " | "),
+            paste(state_after,   collapse = " | "),
+            paste(damage_before, collapse = " | "),
+            paste(damage_after,  collapse = " | "))))
+```
+
+Before the index the plan contains `SCAN ep` (every episode is read); afterwards it reads `SEARCH ep USING ... INDEX idx_episodes_state (state_id=?)`, so only the episodes of that state are touched. The damage query similarly changes from a full scan with a sort to a search on `idx_events_damage`.
+
+### Lookup function with a parameterized query
+
+`find_events()` lets a user look up events by a state, a county, or an event type. The value the user supplies is never pasted into the SQL text. It is passed separately as a parameter (`?`), so the database always treats it as a plain value and never as SQL code. This prevents someone typing SQL into the input to change what the query does. A column name cannot be a parameter, so the `by` argument is restricted to three allowed choices with `match.arg()`, and each choice maps to a fixed, hard-coded condition.
+
+```{r}
+#code to find the desired event
+find_events <- function(con, by = c("state", "county", "event_type"),
+                        value, limit = 20) {
+  by <- match.arg(by)                            # only the three allowed choices
+  stopifnot("value must be a single non-empty text string" =
+              is.character(value) && length(value) == 1 && nzchar(trimws(value)),
+            "limit must be a positive number" = is.numeric(limit) && limit >= 1)
+  value <- trimws(value)
+
+  # Fixed, hard-coded conditions. Each has exactly one ? placeholder.
+  where <- switch(by,
+    state      = "s.state_name = ?",                           # stored in capitals
+    county     = "e.cz_type = 'C' AND e.cz_name = ? COLLATE NOCASE",
+    event_type = "e.event_type_id =
+                    (SELECT event_type_id FROM event_types
+                     WHERE event_type_name = ? COLLATE NOCASE)"
+  )
+  if (by == "state") value <- toupper(value)
+
+  sql <- paste0(
+    "SELECT e.event_id,
+            e.begin_date_time,
+            s.state_name                      AS state,
+            t.event_type_name                 AS event_type,
+            e.cz_name                         AS county_or_zone,
+            e.deaths_direct + e.deaths_indirect AS deaths,
+            e.damage_property
+     FROM events e
+     JOIN event_types t ON t.event_type_id = e.event_type_id
+     JOIN episodes ep   ON ep.episode_id   = e.episode_id
+     JOIN states s      ON s.state_id      = ep.state_id
+     WHERE ", where, "
+     ORDER BY e.begin_date_time
+     LIMIT ?")
+
+  res <- dbGetQuery(con, sql, params = list(value, as.integer(limit)))
+  if (nrow(res) == 0) message("No events found for ", by, " = '", value, "'.")
+  res
+}
+```
+
+Examples of using it:
+
+```{r}
+#demonstration of finding event
+knitr::kable(find_events(con, "state", "Oklahoma", limit = 5),
+             caption = "By state (capitalization does not matter)")
+knitr::kable(find_events(con, "event_type", "tornado", limit = 5),
+             caption = "By event type")
+knitr::kable(find_events(con, "county", "Cook", limit = 5),
+             caption = "By county")
+```
+
+To show that the parameter really is safe, here is the function given a classic injection attempt. It is treated as an (unmatched) state name, returns nothing, and the `events` table is untouched:
+
+```{r}
+#injection test
+attempt <- find_events(con, "state", "'; DROP TABLE events; --")
+nrow(attempt)
+dbGetQuery(con, "SELECT COUNT(*) AS events_still_there FROM events")
+```
+
+
 # Appendix
 
 ## Reproducing this project
@@ -742,7 +867,7 @@ Rscript download script.R                    # downloads NOAA files, writes down
 quarto render Storm_Events_Project.qmd   # cleans, builds storm_events.sqlite, runs checks, builds this report
 ```
 
-`02_clean_load.R` contains the same cleaning, loading, and checks as a standalone script (`Rscript 02_clean_load.R`) and produces the same database.
+`02_clean_load.R` contains the same cleaning, loading, and checks as a standalone script (`Rscript 02_clean_load.R`) and produces the same database, not needed as this file contains the code to perform the data cleaning.
 
 ```{r}
 sessionInfo()
