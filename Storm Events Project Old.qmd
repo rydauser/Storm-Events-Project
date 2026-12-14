@@ -146,8 +146,6 @@ sum(is.na(storm$begin_date_time))
 count(storm, event_type, sort = TRUE)
 ```
 
-
-
 ## Build the SQLite database
 
 ```{r}
@@ -265,7 +263,6 @@ dbAppendTable(con, "events", events_df)
 dbAppendTable(con, "fatalities", fatalities_df)
 ```
 
-
 ### Check it worked
 
 ```{r}
@@ -294,5 +291,4 @@ dbGetQuery(con, "
 
 # dbDisconnect(con)   # run this when you're completely done
 ```
-
 :::
