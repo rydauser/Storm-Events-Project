@@ -130,3 +130,4 @@ log <- wanted[, c("type", "year", "file", "c_date", "url",
 write.csv(log, LOG_FILE, row.names = FALSE)
 message("\nDone. ", nrow(log), " files in ", RAW_DIR, ". Version log written to ", LOG_FILE)
 print(log[, c("type", "year", "c_date", "size_bytes")], row.names = FALSE)
+
