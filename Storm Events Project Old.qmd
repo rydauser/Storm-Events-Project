@@ -1,0 +1,298 @@
+---
+title: "Storm Event Project"
+author: Ryan Dauser
+format: 
+  pdf:
+    page-layout: full
+    toc: true
+    toc-depth: 2
+    toc-expand: 2
+    toc-location: left
+    toc-title: Contents
+    number-sections: true
+    smooth-scroll: true
+    code-fold: true
+    code-tools: true
+    embed-resources: true
+excute:
+  cache: true
+editor: visual
+editor_options: 
+  chunk_output_type: console
+theme:
+  light: pandoc
+---
+
+::: panel-tabset
+# Executive summary
+
+## **Abstract**
+
+Using the National Oceanic and Atmospheric Administration (NOAA) database for severe storm and weather events, there is a significant amount of data available for analysis, and interpretation on the impact of these events.
+
+## **Results**
+
+# Detailed Report
+
+```{r}
+library(leaflet)
+library(DBI)
+library(RSQLite)
+library(readxl)
+library(dplyr)
+library(ggplot2)
+library(readr)
+library(tidyverse)
+library(janitor)
+library(lubridate)
+
+#create a data frame
+con <- dbConnect(RSQLite::SQLite(), "noaa_data_copy.db")
+```
+
+#Appendix
+
+## Data Import
+
+```{r}
+#Download Data
+
+#Import the data for years 2007-2013, using a pattern instead of the full .csv file in case of name change
+files <- list.files("Data", pattern = "(?i)^stormdata_\\d{4}\\.csv$",
+                    full.names = TRUE)
+files
+
+# Read everything as character first so the years bind cleanly
+storm_raw <- files |>
+  set_names() |>
+  map(\(f) read_csv(f, col_types = cols(.default = col_character()))) |>
+  list_rbind(names_to = "source_file")
+
+```
+
+## Data Cleaning
+
+```{r}
+# Convert "10.00K", "1.50M", "2.00B" (or blank) to numeric dollars
+parse_damage <- function(x) {
+  x <- str_trim(toupper(x))
+  num <- readr::parse_number(x)
+  mult <- case_when(
+    str_detect(x, "K$") ~ 1e3,
+    str_detect(x, "M$") ~ 1e6,
+    str_detect(x, "B$") ~ 1e9,
+    TRUE ~ 1
+  )
+  num * mult
+}
+
+storm <- storm_raw |>
+  clean_names() |>                                   # lower_snake_case names
+  mutate(
+    across(where(is.character), str_squish),         # trim stray whitespace
+    across(where(is.character), \(x) na_if(x, ""))   # blanks -> NA
+  ) |>
+  mutate(
+    # numeric columns
+    across(c(event_id, episode_id, year, state_fips, cz_fips,
+             injuries_direct, injuries_indirect,
+             deaths_direct, deaths_indirect,
+             magnitude, tor_length, tor_width,
+             begin_lat, begin_lon, end_lat, end_lon),
+           as.numeric),
+    # dollar damage
+    damage_property = parse_damage(damage_property),
+    damage_crops    = parse_damage(damage_crops),
+    # datetimes
+    begin_date_time = parse_date_time(begin_date_time, orders = c("mdy HMS", "mdy HM")),
+    end_date_time   = parse_date_time(end_date_time,   orders = c("mdy HMS", "mdy HM")),
+    # consistent text casing
+    state      = str_to_title(state),
+    event_type = str_to_title(event_type),
+    # handy derived totals
+    injuries_total = injuries_direct + injuries_indirect,
+    deaths_total   = deaths_direct + deaths_indirect,
+    damage_total   = damage_property + damage_crops
+  ) |>
+  # drop columns that are almost entirely empty / not needed
+  select(-addcorr_flg, -addcorr_date, -last_mod_date, -last_mod_time,
+         -last_cert_date, -last_cert_time) |>
+  distinct(event_id, .keep_all = TRUE)               # remove duplicate events
+```
+
+```{r}
+# Check that data is clean
+
+sum(is.na(storm$begin_date_time))   # should be 0
+sum(is.na(storm$end_date_time))     # should be 0
+range(storm$begin_date_time)        # should span 2007 to 2013
+```
+
+### Check that Data was imported/cleaned
+
+```{r}
+# Rows per year (should match 7 files)
+count(storm, year)
+
+# Check  for missing key columns
+storm |>
+  summarise(across(c(damage_property, damage_crops, magnitude, begin_lat,
+                     begin_date_time), \(x) sum(is.na(x))))
+
+# Any dates that failed to parse?
+sum(is.na(storm$begin_date_time))
+
+# Event types (check for near-duplicates / typos)
+count(storm, event_type, sort = TRUE)
+```
+
+
+
+## Build the SQLite database
+
+```{r}
+library(DBI)
+library(RSQLite)
+
+#Creating renders
+db_path <- "storm_events.sqlite"
+if (file.exists(db_path)) file.remove(db_path)   
+con <- dbConnect(SQLite(), db_path)
+dbExecute(con, "PRAGMA foreign_keys = ON")
+
+#Creating SQL Tables
+dbExecute(con, "
+CREATE TABLE states (
+  state_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+  state_name  TEXT NOT NULL UNIQUE,
+  state_fips  INTEGER
+)")
+
+dbExecute(con, "
+CREATE TABLE event_types (
+  event_type_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_type_name TEXT NOT NULL UNIQUE
+)")
+
+dbExecute(con, "
+CREATE TABLE episodes (
+  episode_id        INTEGER PRIMARY KEY,
+  state_id          INTEGER NOT NULL,
+  wfo               TEXT,
+  episode_narrative TEXT,
+  FOREIGN KEY (state_id) REFERENCES states(state_id)
+)")
+
+dbExecute(con, "
+CREATE TABLE events (
+  event_id          INTEGER PRIMARY KEY,
+  episode_id        INTEGER NOT NULL,
+  event_type_id     INTEGER NOT NULL,
+  cz_type           TEXT,
+  cz_fips           INTEGER,
+  cz_name           TEXT,
+  begin_date_time   TEXT,
+  end_date_time     TEXT,
+  cz_timezone       TEXT,
+  injuries_direct   INTEGER,
+  injuries_indirect INTEGER,
+  deaths_direct     INTEGER,
+  deaths_indirect   INTEGER,
+  damage_property   REAL,
+  damage_crops      REAL,
+  source            TEXT,
+  magnitude         REAL,
+  magnitude_type    TEXT,
+  flood_cause       TEXT,
+  tor_f_scale       TEXT,
+  begin_lat         REAL,
+  begin_lon         REAL,
+  end_lat           REAL,
+  end_lon           REAL,
+  event_narrative   TEXT,
+  FOREIGN KEY (episode_id)    REFERENCES episodes(episode_id),
+  FOREIGN KEY (event_type_id) REFERENCES event_types(event_type_id)
+)")
+
+dbExecute(con, "
+CREATE TABLE fatalities (
+  fatality_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id        INTEGER NOT NULL,
+  deaths_direct   INTEGER,
+  deaths_indirect INTEGER,
+  FOREIGN KEY (event_id) REFERENCES events(event_id)
+)")
+
+# Build the Data Frames from storm data and load data into table
+states_df <- storm |>
+  distinct(state_name = state, state_fips) |>
+  arrange(state_name)
+
+event_types_df <- storm |>
+  distinct(event_type_name = event_type) |>
+  arrange(event_type_name)
+
+dbAppendTable(con, "states", states_df)
+dbAppendTable(con, "event_types", event_types_df)
+
+# read the generated IDs back so they can be joined
+state_lu <- dbReadTable(con, "states")
+type_lu  <- dbReadTable(con, "event_types")
+
+episodes_df <- storm |>
+  left_join(state_lu, by = c("state" = "state_name")) |>
+  distinct(episode_id, .keep_all = TRUE) |>        # one row per episode
+  select(episode_id, state_id, wfo, episode_narrative)
+
+events_df <- storm |>
+  left_join(type_lu, by = c("event_type" = "event_type_name")) |>
+  mutate(across(c(begin_date_time, end_date_time),
+                \(x) format(x, "%Y-%m-%d %H:%M:%S"))) |>   # SQLite has no datetime type
+  select(event_id, episode_id, event_type_id, cz_type, cz_fips, cz_name,
+         begin_date_time, end_date_time, cz_timezone,
+         injuries_direct, injuries_indirect, deaths_direct, deaths_indirect,
+         damage_property, damage_crops, source, magnitude, magnitude_type,
+         flood_cause, tor_f_scale, begin_lat, begin_lon, end_lat, end_lon,
+         event_narrative)
+
+fatalities_df <- storm |>
+  filter(deaths_direct > 0 | deaths_indirect > 0) |>
+  select(event_id, deaths_direct, deaths_indirect)
+
+#Load everything, parents before children
+dbAppendTable(con, "episodes", episodes_df)
+dbAppendTable(con, "events", events_df)
+dbAppendTable(con, "fatalities", fatalities_df)
+```
+
+
+### Check it worked
+
+```{r}
+#| label: check-db
+dbListTables(con)
+
+dbGetQuery(con, "
+  SELECT 'states' AS tbl, COUNT(*) AS n FROM states UNION ALL
+  SELECT 'event_types', COUNT(*) FROM event_types UNION ALL
+  SELECT 'episodes', COUNT(*) FROM episodes UNION ALL
+  SELECT 'events', COUNT(*) FROM events UNION ALL
+  SELECT 'fatalities', COUNT(*) FROM fatalities")
+
+# Example join across all tables: deaths by state and event type
+dbGetQuery(con, "
+  SELECT s.state_name, t.event_type_name,
+         SUM(f.deaths_direct + f.deaths_indirect) AS total_deaths
+  FROM fatalities f
+  JOIN events e      ON f.event_id = e.event_id
+  JOIN event_types t ON e.event_type_id = t.event_type_id
+  JOIN episodes ep   ON e.episode_id = ep.episode_id
+  JOIN states s      ON ep.state_id = s.state_id
+  GROUP BY s.state_name, t.event_type_name
+  ORDER BY total_deaths DESC
+  LIMIT 10")
+
+# dbDisconnect(con)   # run this when you're completely done
+```
+
+:::
