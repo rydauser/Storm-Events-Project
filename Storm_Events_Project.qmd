@@ -25,18 +25,18 @@ editor_options:
 ::: panel-tabset
 # Executive summary
 
-## **Abstract**
+## Abstract
 
 Using the National Oceanic and Atmospheric Administration (NOAA) database for severe storm and weather events, there is a significant amount of data available for analysis and interpretation of the impact of these events.
 
-## **Results**
+## Results
 
 # Detailed report
 
 
 ## Data acquisition
 
-NOAA publishes one *details* file and one *fatalities* file per year. Each file name contains a creation date (for example `..._d2007_c20250520.csv.gz`) that changes whenever NOAA revises that year. For that reason `download script.R` hard-codes only the **years**. At run time it reads NOAA's public directory listing, picks the newest version of each file, downloads anything missing, and removes superseded copies so old and new versions can never be loaded together.
+NOAA publishes one *details* file and one *fatalities* file per year. Each file name contains a creation date (for example `..._d2007_c20250520.csv.gz`) that changes whenever NOAA revises that year. For that reason `download script.R` hard-codes only the years. At run time it reads NOAA's public directory listing, picks the newest version of each file, downloads anything missing, and removes previous copies so old and new versions can never be loaded together.
 
 The script records exactly what it downloaded in `download_log.csv` (file name, creation date, size, and an MD5 checksum). The checksum lets anyone confirm they are using byte-for-byte the same files.
 
