@@ -982,7 +982,6 @@ Rscript download script.R                    # downloads NOAA files, writes down
 quarto render Storm_Events_Project.qmd   # cleans, builds storm_events.sqlite, runs checks, builds this report
 ```
 
-`02_clean_load.R` contains the same cleaning, loading, and checks as a standalone script (`Rscript 02_clean_load.R`) and produces the same database, not needed as this file contains the code to perform the data cleaning.
 
 ```{r}
 sessionInfo()
