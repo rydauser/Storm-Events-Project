@@ -636,7 +636,7 @@ print(dbGetQuery(con, "
   SELECT 'fatalities',    COUNT(*) FROM fatalities"))
 ```
 
-#Demonstration of Cleaning
+##Demonstration of Cleaning
 
 The next section demonstrates the effects of the data cleanup, and why each step was important with a quick demonstration.
 
@@ -743,7 +743,7 @@ An index is a sorted structure that lets the database jump straight to matching 
 
 1). `idx_episodes_state` on `episodes(state_id)`: the state is stored on the episode, so "all events in one state" must first find that state's episodes.
 
-2). `idx_events_damage` on `events(damage_property)`: ranking or filtering by damage (as in 
+2). `idx_events_damage` on `events(damage_property)`: ranking or filtering by damage 
 
 3). `idx_events_cz_name` on `events(cz_name COLLATE NOCASE)`: county lookups that ignore capitalization (used by the lookup function below).
 
@@ -834,7 +834,7 @@ find_events <- function(con, by = c("state", "county", "event_type"),
 }
 ```
 
-Examples of using it:
+###Examples:
 
 ```{r}
 #demonstration of finding event
@@ -856,6 +856,121 @@ dbGetQuery(con, "SELECT COUNT(*) AS events_still_there FROM events")
 ```
 
 
+##Analysis of Questions
+
+```{r}
+#setup
+library(ggplot2)
+
+#sets a theme for plots
+theme_set(theme_minimal(base_size = 13)) 
+```
+
+
+###Question 1: 
+Which event causes the most deaths, injuries and damage?
+```{r}
+#table of the ten events with the highest deaths, and injuries sorted by deaths
+table1 <- dbGetQuery(con, "
+  SELECT t.event_type_name AS event_type,
+         COUNT(*) AS events,
+         SUM(e.deaths_direct + e.deaths_indirect)     AS deaths,
+         SUM(e.injuries_direct + e.injuries_indirect) AS injuries,
+         ROUND(SUM(COALESCE(e.damage_property, 0) +
+                   COALESCE(e.damage_crops, 0)) / 1e9, 2) AS damage_billion_usd
+  FROM events e
+  JOIN event_types t ON t.event_type_id = e.event_type_id
+  GROUP BY t.event_type_name
+  ORDER BY deaths DESC
+  LIMIT 10")
+
+
+knitr::kable(table1, caption = "Table 1: Ten deadliest event types, 2007-2013",
+             format.args = list(big.mark = ","))
+
+
+```
+
+
+
+```{r}
+#table 10 events with most damage caused (billions US dollars)
+
+
+table2 <- dbGetQuery(con, "
+  SELECT t.event_type_name AS event_type,
+         COUNT(*) AS events,
+         SUM(e.deaths_direct + e.deaths_indirect)     AS deaths,
+         SUM(e.injuries_direct + e.injuries_indirect) AS injuries,
+         ROUND(SUM(COALESCE(e.damage_property, 0) +
+                   COALESCE(e.damage_crops, 0)) / 1e9, 2) AS damage_billion_usd
+  FROM events e
+  JOIN event_types t ON t.event_type_id = e.event_type_id
+  GROUP BY t.event_type_name
+  ORDER BY damage_billion_usd DESC
+  LIMIT 10")
+knitr::kable(table2, caption = "Table 1: Ten deadliest event types, 2007-2013",
+             format.args = list(big.mark = ","))
+```
+
+
+```{r}
+library(ggplot2)
+#plot of 10 events with most deaths
+
+ggplot(table1, aes(x = reorder(event_type, deaths), y = deaths)) +
+  geom_col(fill = "darkred") +
+  coord_flip() +
+  labs(title = "Deadliest Events",
+       subtitle = "Ten event types with the most deaths, 2007-2013",
+       x = NULL, y = "Deaths (direct + indirect)",
+       caption = "Source: NOAA Storm Events Database")
+```
+
+```{r}
+# plot of 10 events with most damage caused
+ggplot(table2, aes(x = reorder(event_type, damage_billion_usd), y = damage_billion_usd)) +
+  geom_col(fill = "darkgreen") +
+  coord_flip() +
+  labs(title = "Most expensive Events", x = NULL, y = "Damage (billions USD")
+```
+
+
+Across the entire U.S. the event that causes the most deaths is tornadoes by a significant margin, it caused 979 deaths over the time-span, while the next highest, excessive heat, caused half that many deaths at 486. Though it should be noted that NOAA does split heat and excessive heat into separate variables, if combined they would be at 885 deaths which would be very close. Tornadoes also lead in in injuries caused at 10,719 injuries from 2007-2013. The event that caused the most property damage is coastal floods, causing an estimated 21.5 billion dollars in damage over the time period.
+###Question 2:
+How do event counts vary by month?
+
+```{r}
+#summing up events by month
+monthly <- dbGetQuery(con, "
+  SELECT s.state_name, strftime('%m', e.begin_date_time) AS month, COUNT(*) AS events
+  FROM events e
+  JOIN episodes ep ON ep.episode_id = e.episode_id
+  JOIN states s    ON s.state_id    = ep.state_id
+  WHERE s.area_type = 'state'
+  GROUP BY s.state_name, month")
+
+# Attach each state's region (R has these built in), then add up within regions
+regions <- data.frame(state_name = toupper(state.name), region = as.character(state.region))
+monthly <- merge(monthly, regions, by = "state_name")
+monthly <- aggregate(events ~ region + month, data = monthly, FUN = sum)
+monthly$month <- factor(month.abb[as.integer(monthly$month)], levels = month.abb)
+monthly
+```
+
+```{r}
+ggplot(monthly, aes(x = month, y = events, color = region, group = region)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 2) +
+  scale_y_continuous(labels = scales::comma) +
+  scale_color_brewer(palette = "Dark2") +
+  labs(title = "Storm events peak in early summer, but the shape differs by region",
+       subtitle = "Reported events per month, 2007-2013",
+       x = NULL, y = "Number of events", color = "Region",
+       caption = "Source: NOAA Storm Events Database")
+```
+
+Every region has their peak of events in June or July, and has their least number of events in November. For the North Central area (the Mid-West essentially) there is an extremely sharp peak of events in June which is the month with the most events of any region, approximately 30,000 events, with April through August being fairly a fairly active season. The South starts having a high amount of events earlier and stays high from about March through August. The Northeast and West both have significantly less events across almost all months, with their peaks also being in June and July, but at much smaller numbers of events at about 6,800 events and 6,700 events.
 # Appendix
 
 ## Reproducing this project
