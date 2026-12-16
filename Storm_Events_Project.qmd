@@ -59,63 +59,7 @@ knitr::kable(dl_log[, c("type", "year", "c_date", "size_bytes")],
 
 ### Entity-relationship diagram
 
-```{mermaid}
-erDiagram
-    STATES ||--o{ EPISODES : "has"
-    STATES ||--o{ ZONES : "contains"
-    EVENT_TYPES ||--o{ EVENTS : "classifies"
-    EPISODES ||--|{ EVENTS : "contains"
-    ZONES |o--o{ EVENTS : "locates"
-    EVENTS ||--o{ FATALITIES : "results in"
-
-    STATES {
-        int state_id PK
-        text state_name
-        text state_code
-        int state_fips
-        text area_type
-    }
-    EVENT_TYPES {
-        int event_type_id PK
-        text event_type_name
-    }
-    ZONES {
-        int zone_id PK
-        int state_id FK
-        text ugc_type
-        int zone_fips
-        text zone_name
-        text wfo
-        text timezone_abbr
-        int std_utc_offset
-    }
-    EPISODES {
-        int episode_id PK
-        int state_id FK
-        text wfo
-        text episode_narrative
-    }
-    EVENTS {
-        int event_id PK
-        int episode_id FK
-        int event_type_id FK
-        int zone_id FK
-        text begin_date_time
-        text begin_utc
-        int utc_offset_hours
-        real damage_property
-        real damage_crops
-        int deaths_direct
-        int injuries_direct
-    }
-    FATALITIES {
-        int fatality_id PK
-        int event_id FK
-        text fatality_type
-        int fatality_age
-        text fatality_sex
-    }
-```
+![Entity-relationship diagram](erd.png)
 
 Read the symbols as crow's feet: `||` means exactly one, `o{` means zero or more, `|{` means one or more, and `|o` means zero or one. For example, every event belongs to exactly one episode, and an episode contains at least one event. An event may have zero fatalities or many, and it may have zero or one zone (a handful of events name a zone that is not in the zone list).
 
