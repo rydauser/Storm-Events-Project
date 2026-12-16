@@ -2,7 +2,7 @@
 title: "Storm Event Project"
 author: Ryan Dauser
 format:
-  html:
+  pdf:
     page-layout: full
     toc: true
     toc-depth: 2
@@ -17,6 +17,7 @@ format:
 execute:
   cache: false
   warning: false
+  echo: false
 editor: source
 editor_options:
   chunk_output_type: console
