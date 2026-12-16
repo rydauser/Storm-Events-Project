@@ -27,9 +27,19 @@ editor_options:
 
 ## Abstract
 
-Using the National Oceanic and Atmospheric Administration (NOAA) database for severe storm and weather events, there is a significant amount of data available for analysis and interpretation of the impact of these events.
-
+Using the National Oceanic and Atmospheric Administration (NOAA) database for severe storm and weather events, there is a significant amount of data available for analysis and interpretation of the impact of these events. This report focused on the various weather events from 2007-2013, focusing on high impact events that caused significant amounts of casualties and damage to the effected area and people. It also examines the trends for the number of events that occur in four different regions in the U.S. each month to see what the trend-lines look like so we can determine during which months do the most events occur and is it consistent across different areas. By performing this analysis we can better understand what events are the most damaging and when/where experience the most events to better inform people so that they can make more educated decisions about where they live and how best to protect themselves from severe weather events.
+ 
 ## Results
+
+From 2007 to 2013 there were a total of 446,377 events, approximately 5,294 deaths, 33,427 injuries and about 136$ billion dollars of damage caused by severe weather events. 
+
+The overall most common events were thunderstorms at 110,215 events, putting it at about 25% of all events that occurred were thunderstorms, then hail was the second most common with 94,931 events (21%) and then drought was the third most common event with 26,429.
+
+The state with the most events is Texas with a total of 31,494 over the seven year period, then Kansas has the second most events at 20,890. 
+
+The most common events in each regions are thunderstorms (32%), hail (21%) and drought (9%) in the South. For the North Central region the most common events are: hail (28%), and thunderstorms (24%), this is the only region with hail as the most common event. The Northeast is led by thunderstorms (27%) and then hail at (15%). The most common events in the West are: high wind (16%), hail (15%) and heavy snow (10%).
+
+Events are fairly common across the years with the lowest number of events being in 2013 at 51,932 events and the most events happening in 2011 at 79,092. The average number of events during the time period was 63,800 events per year. 
 
 # Detailed report
 
@@ -971,6 +981,11 @@ ggplot(monthly, aes(x = month, y = events, color = region, group = region)) +
 ```
 
 Every region has their peak of events in June or July, and has their least number of events in November. For the North Central area (the Mid-West essentially) there is an extremely sharp peak of events in June which is the month with the most events of any region, approximately 30,000 events, with April through August being fairly a fairly active season. The South starts having a high amount of events earlier and stays high from about March through August. The Northeast and West both have significantly less events across almost all months, with their peaks also being in June and July, but at much smaller numbers of events at about 6,800 events and 6,700 events.
+
+
+##Limitations
+One of the main limitations of the NOAA data set is that because it uses absolute numbers it can cause bias in reporting towards states with higher populations. For example in the years chosen Texas had the highest number of events occur, this could in large part be due to Texas having one of the higher populations of any state. This is something that if you were to examine in a more causal manner you would need to account for population and use a different estimate that would decrease the bias such as a percentage or adjust for each state's population for measuring events. This would give a better understanding of relative rates of events, deaths, injuries and damage to more accurately analyze the relationships these variables and the different states.
+
 # Appendix
 
 ## Reproducing this project
