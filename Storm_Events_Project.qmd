@@ -17,7 +17,7 @@ format:
 execute:
   cache: false
   warning: false
-editor: visual
+editor: source
 editor_options:
   chunk_output_type: console
 ---
