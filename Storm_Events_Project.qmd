@@ -41,6 +41,9 @@ The most common events in each regions are thunderstorms (32%), hail (21%) and d
 
 Events are fairly common across the years with the lowest number of events being in 2013 at 51,932 events and the most events happening in 2011 at 79,092. The average number of events during the time period was 63,800 events per year.
 
+##AI statement
+I declare that no generative AI tools were used in any part of this project, including the code, analysis, and the report.
+Ryan Dauser
 
 # Detailed report
 
@@ -62,7 +65,6 @@ knitr::kable(dl_log[, c("type", "year", "c_date", "size_bytes")],
 
 ![Entity-relationship diagram](erd.png)
 
-Read the symbols as crow's feet: `||` means exactly one, `o{` means zero or more, `|{` means one or more, and `|o` means zero or one. For example, every event belongs to exactly one episode, and an episode contains at least one event. An event may have zero fatalities or many, and it may have zero or one zone (a handful of events name a zone that is not in the zone list).
 
 ### Normalization
 
