@@ -28,21 +28,20 @@ editor_options:
 ## Abstract
 
 Using the National Oceanic and Atmospheric Administration (NOAA) database for severe storm and weather events, there is a significant amount of data available for analysis and interpretation of the impact of these events. This report focused on the various weather events from 2007-2013, focusing on high impact events that caused significant amounts of casualties and damage to the effected area and people. It also examines the trends for the number of events that occur in four different regions in the U.S. each month to see what the trend-lines look like so we can determine during which months do the most events occur and is it consistent across different areas. By performing this analysis we can better understand what events are the most damaging and when/where experience the most events to better inform people so that they can make more educated decisions about where they live and how best to protect themselves from severe weather events.
- 
+
 ## Results
 
-From 2007 to 2013 there were a total of 446,377 events, approximately 5,294 deaths, 33,427 injuries and about 136$ billion dollars of damage caused by severe weather events. 
+From 2007 to 2013 there were a total of 446,377 events, approximately 5,294 deaths, 33,427 injuries and about 136\$ billion dollars of damage caused by severe weather events.
 
 The overall most common events were thunderstorms at 110,215 events, putting it at about 25% of all events that occurred were thunderstorms, then hail was the second most common with 94,931 events (21%) and then drought was the third most common event with 26,429.
 
-The state with the most events is Texas with a total of 31,494 over the seven year period, then Kansas has the second most events at 20,890. 
+The state with the most events is Texas with a total of 31,494 over the seven year period, then Kansas has the second most events at 20,890.
 
 The most common events in each regions are thunderstorms (32%), hail (21%) and drought (9%) in the South. For the North Central region the most common events are: hail (28%), and thunderstorms (24%), this is the only region with hail as the most common event. The Northeast is led by thunderstorms (27%) and then hail at (15%). The most common events in the West are: high wind (16%), hail (15%) and heavy snow (10%).
 
-Events are fairly common across the years with the lowest number of events being in 2013 at 51,932 events and the most events happening in 2011 at 79,092. The average number of events during the time period was 63,800 events per year. 
+Events are fairly common across the years with the lowest number of events being in 2013 at 51,932 events and the most events happening in 2011 at 79,092. The average number of events during the time period was 63,800 events per year.
 
 # Detailed report
-
 
 ## Data acquisition
 
@@ -50,7 +49,7 @@ NOAA publishes one *details* file and one *fatalities* file per year. Each file 
 
 The script records exactly what it downloaded in `download_log.csv` (file name, creation date, size, and an MD5 checksum). The checksum lets anyone confirm they are using byte-for-byte the same files.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 dl_log <- read.csv("download_log.csv")
 knitr::kable(dl_log[, c("type", "year", "c_date", "size_bytes")],
              caption = "NOAA file versions used in this analysis")
@@ -134,7 +133,7 @@ Everything from here to the data checks builds `storm_events.sqlite`. The databa
 
 This loads the package, names the years, folders, and files used and then defines a `check` function. This is so that if you want to check different years the analysis only has to check the year part of the data. Checks are added so that if something goes wrong, such as a missing file, it will immediately stop.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 suppressPackageStartupMessages({
   library(dplyr)      # data wrangling
   library(readr)      # fast CSV reading (reads .gz directly)
@@ -163,7 +162,7 @@ check(file.exists(UGC_FILE), paste0(UGC_FILE, " not found. Put ugc_areas.csv in 
 
 Reads the details and fatalities files for the chosen years and then stacks the years into tables, one table per year. Also changes the variable `BEGIN_DATE_TIME` and puts it into lowercase to make it easier to read/type.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 read_raw <- function(type) {
   year_alt <- paste(YEARS, collapse = "|")
   pat      <- paste0("^StormEvents_", type, "-ftp_v1\\.0_d(", year_alt, ")_c\\d{8}\\.csv\\.gz$")
@@ -190,7 +189,7 @@ message("  fatalities rows: ", format(nrow(fatalities_raw), big.mark = ","))
 
 This chunk creates several tools that will be used later, they are used to trim white space, convert text such as "1.5M" into a numerical value, standardizes all of the dates as "YYYY-MM-DD HH-MM-SS" so it consistent and can be organized and filed. And finally the last tool lists the standard offset of each time-zone.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 # Trim stray spaces, collapse repeated spaces, and turn "" into NA, so that
 # "missing" is represented ONE way (NA -> NULL in the database).
 tidy_text <- function(df) {
@@ -237,7 +236,7 @@ run_sql_file <- function(con, path) {
 
 The first tidy-up of the details data (blank strings to missing, spaces trimmed, ID columns to integers) happens here, once, so every later step starts from the same clean text.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 details <- tidy_text(details_raw) |>
   mutate(across(c(event_id, episode_id, state_fips, cz_fips), as.integer))
 ```
@@ -250,11 +249,11 @@ A lookup table holds a short list of values once so that other tables can refer 
 
 This chunk builds the states table, the NOAA data has 50 states, the District of Columbia, 4 territories, and 13 bodies of water, all of them were kept and listed in the table. They are each given the 2-letter National Service code to keep track of them, also fix some inconsistent spellings.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 ## 3a. states keep territories and bodies of water, but LABEL them
 # NOAA's STATE column contains 50 states + DC, 4 territories and 13 bodies of
 # water (Great Lakes, Gulf of Mexico, Atlantic/Pacific marine areas ...).
-# Decision: KEEP them (they hold real events and real deaths, e.g. a waterspout
+# we choose to them (they hold real events and real deaths, e.g. a waterspout
 # or a marine thunderstorm wind), and add area_type so any analysis about land
 # states can simply filter area_type == 'state'. The 2-letter state_code is the
 # NWS code used in ugc_areas.csv, which is how events are linked to zones.
@@ -309,9 +308,9 @@ states_df <- states_seen |>
 
 #### Event types
 
-Builds the event type table from the approximately 50 different types of events in the data. 
+Builds the event type table from the approximately 50 different types of events in the data.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 ## 3b. event_types
 # Spelling check: if two names differ only by capitalization they are probably
 # the same thing, so stop and look rather than load near-duplicates.
@@ -324,9 +323,9 @@ event_types_df <- tibble(event_type_id   = seq_along(event_types_seen),
 
 #### Zones (from `ugc_areas.csv`)
 
-Builds the zone table from the National Weather Service zone file, contains one row per county, forecast zone, or marine zone along with the forecast office and time zone. The reason why it is done in one per row is so that later on any joining of events to zones does not cause any duplications. 
+Builds the zone table from the National Weather Service zone file, contains one row per county, forecast zone, or marine zone along with the forecast office and time zone. The reason why it is done in one per row is so that later on any joining of events to zones does not cause any duplications.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 ## 3c. zones (from ugc_areas.csv)
 # ugc_areas.csv has one row per county / forecast zone / marine zone, including
 # OLD versions of zones whose boundaries changed (valid_to_date filled in).
@@ -356,11 +355,11 @@ check(!anyNA(zones_df$std_utc_offset),
 
 Rows with a repeated event ID are deleted and the number is removed. The event ID must be unique so that it can function as the table's primary key.
 
-The injuries, death, magnitude and tornado size variables are all converted from text to numbers. A missing value is left as Null, this is because there are entries where there is zero as an actual input, such as zero dollars in damage caused by an event. So it is important for them to be recognized as different occurrences. 
+The injuries, death, magnitude and tornado size variables are all converted from text to numbers. A missing value is left as Null, this is because there are entries where there is zero as an actual input, such as zero dollars in damage caused by an event. So it is important for them to be recognized as different occurrences.
 
 Latitude outside of plus or minus 90 degrees and longitude outside of plus or minus 180 degrees is set to missing as it is not possible. Missing coordinates are fairly common as some events apply to an entire zone.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 message("Cleaning events ...")
 
 ## 4a. Duplicates
@@ -396,7 +395,7 @@ details <- details |>
 
 Attach each event to its row in `zones` using the state, zone type, and zone number. This gives every event a standard zone to point at which then allows the `ugc_areas.csv` check the time zone later.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 ## 4c. Link each event to a zone (needed for the time-zone repair)
 # Marine areas are coded 'Z' in the events file but are 'MarineZone' in
 # ugc_areas.csv, so the zone type is derived from BOTH the area type and CZ_TYPE.
@@ -421,21 +420,19 @@ message("  events matched to a zone: ", sum(!is.na(details$zone_id)), " of ", nr
 
 #### Time zones
 
-Standardizes the time zone differences by turning them into offset hours from the UTC time zone. 
+Standardizes the time zone differences by turning them into offset hours from the UTC time zone.
 
 **How `ugc_areas.csv` is used:**
 
-1. Repair: if an event's time zone is missing or unreadable, the zone's standard-time offset fills it in. (Because that is standard time, a repaired summer event could be one hour off where daylight time is observed. The count of repaired rows is printed.)
+1.  Repair: if an event's time zone is missing or unreadable, the zone's standard-time offset fills it in. (Because that is standard time, a repaired summer event could be one hour off where daylight time is observed. The count of repaired rows is printed.)
 
-2. Cross check: the recorded time zone is compared with the zone's time zone, after mapping daylight forms to standard (`CDT` to `CST`), so daylight time alone is never flagged. The disagreements that remain are in counties split between two time zones (parts of Indiana, Kentucky, and the Dakotas, for example). They are kept as recorded, because the forecast office's record for that specific event is better evidence than a zone-wide default.
+2.  Cross check: the recorded time zone is compared with the zone's time zone, after mapping daylight forms to standard (`CDT` to `CST`), so daylight time alone is never flagged. The disagreements that remain are in counties split between two time zones (parts of Indiana, Kentucky, and the Dakotas, for example). They are kept as recorded, because the forecast office's record for that specific event is better evidence than a zone-wide default.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 ## 4d. Time zone -> integer hours from UTC
 # CZ_TIMEZONE appears as 'CST-6', 'CDT-5', 'EST-5', 'GST10' ...
 #   * The number already IS the offset in effect for that event (CDT-5 = daylight
-#     time = UTC-5), so we keep the number and drop the letters.
-#   * 'GST10' (Guam) is missing its '+'. Rule: if there is no explicit sign, the
-#     zone is east of UTC only for GST; every other US zone is west (negative).
+#     time = UTC-5).
 tz_abbr <- str_extract(details$cz_timezone, "^[A-Za-z]+")
 tz_num  <- str_extract(details$cz_timezone, "[+-]?\\d+$")
 recorded_offset <- as.integer(tz_num)
@@ -470,7 +467,7 @@ check(!anyNA(details$utc_offset_hours),
 
 Parses the begin and end times and then computes a UTC version as local time minus the offset, this makes events across different time zones easier to compare.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 ## 4e. Dates
 # Parse to a clock reading, then derive UTC: UTC = local time - offset
 # (10:00 at UTC-6 is 16:00 UTC). Local times are kept because "what time of day
@@ -493,7 +490,7 @@ details <- details |>
 
 An episode is a larger weather situation that contains many events. This step collapsed repeat entries across different rows into one row per episode. Also verifies if the episode happens only in one state and stops if that check is false.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 ## 4f. Episodes: one row per episode
 # State and forecast office repeat on every event of an episode. Verify the
 # assumption that justifies moving them (one state per episode), then collapse.
@@ -521,9 +518,9 @@ events_df <- details |>
 
 ### Step 6: Clean the fatalities
 
-Converts IDs and ages into integers, standardizes type and sex to capital letters, and removes any duplicate IDs. 
+Converts IDs and ages into integers, standardizes type and sex to capital letters, and removes any duplicate IDs.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 message("Cleaning fatalities ...")
 needed <- c("fatality_id", "event_id", "fatality_type", "fatality_date",
             "fatality_age", "fatality_sex", "fatality_location")
@@ -557,7 +554,7 @@ fatalities_df <- fatalities_df[!orphans, ]
 
 Deletes old data base file, and then creates the tables by running the `schema.sql`, and loads the data. The parents are loaded before children (states, event types, zones, then episodes, events, and finally fatalities) so every foreign key points at a row/table that already exists.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 message("Building ", DB_PATH, " ...")
 if (file.exists(DB_PATH)) file.remove(DB_PATH)          # rebuild from scratch every run
 con <- dbConnect(SQLite(), DB_PATH)
@@ -579,16 +576,9 @@ dbWithTransaction(con, {
 
 After loading, code verifies eight properties of the database to make sure that it is correctly loaded and there are no problems. The eight properties are:
 
-1). Rows loaded match the raw files: distinct event id and episode id, etc.
-2). Every fatalities `event_id` exists in `events`.
-3). There are no instances of negative damage, injuries or deaths.
-4). No event ends before it begins (in UTC).
-5). There are no broken references.
-6). The UTC offset is present and correct (between -12 and 14 hours).
-7). Every event begins in one of the years of interest (2007-2013).
-8). `area type` and fatality sex contain only allowed values.
+1). Rows loaded match the raw files: distinct event id and episode id, etc. 2). Every fatalities `event_id` exists in `events`. 3). There are no instances of negative damage, injuries or deaths. 4). No event ends before it begins (in UTC). 5). There are no broken references. 6). The UTC offset is present and correct (between -12 and 14 hours). 7). Every event begins in one of the years of interest (2007-2013). 8). `area type` and fatality sex contain only allowed values.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 message("Running data checks ...")
 q <- function(sql) dbGetQuery(con, sql)[[1]]
 
@@ -652,7 +642,7 @@ The next section demonstrates the effects of the data cleanup, and why each step
 
 **Damage: no estimate versus an estimate of zero.** Both are common, which is why blanks are not converted to 0.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 knitr::kable(dbGetQuery(con, "
   SELECT 'property' AS damage,
          SUM(damage_property IS NULL) AS no_estimate,
@@ -668,7 +658,7 @@ knitr::kable(dbGetQuery(con, "
 
 **Time zones after standardization.** Every event has one integer offset.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 knitr::kable(dbGetQuery(con, "
   SELECT utc_offset_hours, COUNT(*) AS events
   FROM events GROUP BY utc_offset_hours ORDER BY utc_offset_hours"),
@@ -677,7 +667,7 @@ knitr::kable(dbGetQuery(con, "
 
 **Areas by type.** States, the District of Columbia, territories, and bodies of water are all kept and labelled.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 knitr::kable(dbGetQuery(con, "
   SELECT s.area_type,
          COUNT(DISTINCT s.state_id) AS areas,
@@ -691,8 +681,7 @@ knitr::kable(dbGetQuery(con, "
 
 **Events linked to a zone.** Unmatched events keep `zone_id = NULL`.
 
-```{r}
-#| label: zone-match
+```{r error=FALSE, message=FALSE, warning=FALSE}
 knitr::kable(dbGetQuery(con, "
   SELECT COUNT(*) AS events,
          SUM(zone_id IS NOT NULL) AS matched_to_zone,
@@ -701,8 +690,7 @@ knitr::kable(dbGetQuery(con, "
   format.args = list(big.mark = ","))
 ```
 
-
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 knitr::kable(dbGetQuery(con, "
   SELECT t.event_type_name AS event_type,
          COUNT(*)          AS fatalities
@@ -716,12 +704,11 @@ knitr::kable(dbGetQuery(con, "
   format.args = list(big.mark = ","))
 ```
 
-
 ## Queries
 
 The questions below are written in `queries.sql`, each preceded by a comment stating the question it answers. This report reads that file and runs every `SELECT` in it against the finished database, so the SQL shown here is exactly the SQL in the repository. The set covers joins across up to four tables (Q1, Q2, Q4--Q8), `GROUP BY` aggregations (Q1--Q3, Q5--Q8), a `HAVING` filter (Q5), and a subquery (Q4).
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 # Split the file into statements, keep those that start with a "-- Qn:" comment
 # and contain a SELECT, show the question and SQL, then run it and show the result.
 all_lines <- readLines("queries.sql", warn = FALSE)
@@ -753,13 +740,13 @@ An index is a sorted structure that lets the database jump straight to matching 
 
 1). `idx_episodes_state` on `episodes(state_id)`: the state is stored on the episode, so "all events in one state" must first find that state's episodes.
 
-2). `idx_events_damage` on `events(damage_property)`: ranking or filtering by damage 
+2). `idx_events_damage` on `events(damage_property)`: ranking or filtering by damage
 
 3). `idx_events_cz_name` on `events(cz_name COLLATE NOCASE)`: county lookups that ignore capitalization (used by the lookup function below).
 
 To prove an index is used, `EXPLAIN QUERY PLAN` asks SQLite how it would run a query without running it. The word `SCAN` means it reads every row of a table, and `SEARCH ... USING INDEX` means it jumps straight to the matching rows. The chunk below drops the index, shows the plan, creates the index, and shows the plan again, for the same query.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 #explanation and setup of the query plan
 plan <- function(sql) dbGetQuery(con, paste("EXPLAIN QUERY PLAN", sql))$detail
 
@@ -802,7 +789,7 @@ Before the index the plan contains `SCAN ep` (every episode is read); afterwards
 
 `find_events()` lets a user look up events by a state, a county, or an event type. The value the user supplies is never pasted into the SQL text. It is passed separately as a parameter (`?`), so the database always treats it as a plain value and never as SQL code. This prevents someone typing SQL into the input to change what the query does. A column name cannot be a parameter, so the `by` argument is restricted to three allowed choices with `match.arg()`, and each choice maps to a fixed, hard-coded condition.
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 #code to find the desired event
 find_events <- function(con, by = c("state", "county", "event_type"),
                         value, limit = 20) {
@@ -846,7 +833,7 @@ find_events <- function(con, by = c("state", "county", "event_type"),
 
 ###Examples:
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 #demonstration of finding event
 knitr::kable(find_events(con, "state", "Oklahoma", limit = 5),
              caption = "By state (capitalization does not matter)")
@@ -858,17 +845,16 @@ knitr::kable(find_events(con, "county", "Cook", limit = 5),
 
 To show that the parameter really is safe, here is the function given a classic injection attempt. It is treated as an (unmatched) state name, returns nothing, and the `events` table is untouched:
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 #injection test
 attempt <- find_events(con, "state", "'; DROP TABLE events; --")
 nrow(attempt)
 dbGetQuery(con, "SELECT COUNT(*) AS events_still_there FROM events")
 ```
 
-
 ##Analysis of Questions
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 #setup
 library(ggplot2)
 
@@ -876,10 +862,9 @@ library(ggplot2)
 theme_set(theme_minimal(base_size = 13)) 
 ```
 
+###Question 1: Which event causes the most deaths, injuries and damage?
 
-###Question 1: 
-Which event causes the most deaths, injuries and damage?
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 #table of the ten events with the highest deaths, and injuries sorted by deaths
 table1 <- dbGetQuery(con, "
   SELECT t.event_type_name AS event_type,
@@ -901,9 +886,7 @@ knitr::kable(table1, caption = "Table 1: Ten deadliest event types, 2007-2013",
 
 ```
 
-
-
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 #table 10 events with most damage caused (billions US dollars)
 
 
@@ -923,8 +906,7 @@ knitr::kable(table2, caption = "Table 1: Ten deadliest event types, 2007-2013",
              format.args = list(big.mark = ","))
 ```
 
-
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 library(ggplot2)
 #plot of 10 events with most deaths
 
@@ -937,7 +919,7 @@ ggplot(table1, aes(x = reorder(event_type, deaths), y = deaths)) +
        caption = "Source: NOAA Storm Events Database")
 ```
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 # plot of 10 events with most damage caused
 ggplot(table2, aes(x = reorder(event_type, damage_billion_usd), y = damage_billion_usd)) +
   geom_col(fill = "darkgreen") +
@@ -945,12 +927,9 @@ ggplot(table2, aes(x = reorder(event_type, damage_billion_usd), y = damage_billi
   labs(title = "Most expensive Events", x = NULL, y = "Damage (billions USD")
 ```
 
+Across the entire U.S. the event that causes the most deaths is tornadoes by a significant margin, it caused 979 deaths over the time-span, while the next highest, excessive heat, caused half that many deaths at 486. Though it should be noted that NOAA does split heat and excessive heat into separate variables, if combined they would be at 885 deaths which would be very close. Tornadoes also lead in in injuries caused at 10,719 injuries from 2007-2013. The event that caused the most property damage is coastal floods, causing an estimated 21.5 billion dollars in damage over the time period. ###Question 2: How do event counts vary by month?
 
-Across the entire U.S. the event that causes the most deaths is tornadoes by a significant margin, it caused 979 deaths over the time-span, while the next highest, excessive heat, caused half that many deaths at 486. Though it should be noted that NOAA does split heat and excessive heat into separate variables, if combined they would be at 885 deaths which would be very close. Tornadoes also lead in in injuries caused at 10,719 injuries from 2007-2013. The event that caused the most property damage is coastal floods, causing an estimated 21.5 billion dollars in damage over the time period.
-###Question 2:
-How do event counts vary by month?
-
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 #summing up events by month
 monthly <- dbGetQuery(con, "
   SELECT s.state_name, strftime('%m', e.begin_date_time) AS month, COUNT(*) AS events
@@ -968,7 +947,7 @@ monthly$month <- factor(month.abb[as.integer(monthly$month)], levels = month.abb
 monthly
 ```
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
 ggplot(monthly, aes(x = month, y = events, color = region, group = region)) +
   geom_line(linewidth = 1.1) +
   geom_point(size = 2) +
@@ -982,9 +961,7 @@ ggplot(monthly, aes(x = month, y = events, color = region, group = region)) +
 
 Every region has their peak of events in June or July, and has their least number of events in November. For the North Central area (the Mid-West essentially) there is an extremely sharp peak of events in June which is the month with the most events of any region, approximately 30,000 events, with April through August being fairly a fairly active season. The South starts having a high amount of events earlier and stays high from about March through August. The Northeast and West both have significantly less events across almost all months, with their peaks also being in June and July, but at much smaller numbers of events at about 6,800 events and 6,700 events.
 
-
-##Limitations
-One of the main limitations of the NOAA data set is that because it uses absolute numbers it can cause bias in reporting towards states with higher populations. For example in the years chosen Texas had the highest number of events occur, this could in large part be due to Texas having one of the higher populations of any state. This is something that if you were to examine in a more causal manner you would need to account for population and use a different estimate that would decrease the bias such as a percentage or adjust for each state's population for measuring events. This would give a better understanding of relative rates of events, deaths, injuries and damage to more accurately analyze the relationships these variables and the different states.
+##Limitations One of the main limitations of the NOAA data set is that because it uses absolute numbers it can cause bias in reporting towards states with higher populations. For example in the years chosen Texas had the highest number of events occur, this could in large part be due to Texas having one of the higher populations of any state. This is something that if you were to examine in a more causal manner you would need to account for population and use a different estimate that would decrease the bias such as a percentage or adjust for each state's population for measuring events. This would give a better understanding of relative rates of events, deaths, injuries and damage to more accurately analyze the relationships these variables and the different states.
 
 # Appendix
 
@@ -997,8 +974,29 @@ Rscript download script.R                    # downloads NOAA files, writes down
 quarto render Storm_Events_Project.qmd   # cleans, builds storm_events.sqlite, runs checks, builds this report
 ```
 
+## List of packages necessary
 
-```{r}
+```{r error=FALSE, message=FALSE, warning=FALSE}
+#Creates a table of the list of r packages used
+pkgs <- c("DBI", "RSQLite", "dplyr", "readr", "stringr", "lubridate",
+          "purrr", "janitor", "ggplot2", "scales", "knitr", "rmarkdown")
+
+versions <- data.frame(
+  package = pkgs,
+  version = sapply(pkgs, function(p) as.character(packageVersion(p))),
+  row.names = NULL)
+
+R.version.string
+knitr::kable(versions, caption = "R packages used")
+```
+
+##References
+
+National Centers for Environmental Protection (1999). Storm Events Database. Asheville, N.C: National Centers for Environmental Information, National Oceanic and Atmospheric Administration. Available at: https://www.ncdc.noaa.gov/stormevents/ftp.jsp (Accessed: 2026).
+
+Wickham, H., François, R., Henry, L., Müller, K., Vaughan, D. (2023). dplyr: A Grammar of Data Manipulation. R package version 1.2.1, https://CRAN.R-project.org/package=dplyr.
+
+```{r error=FALSE, message=FALSE, warning=FALSE}
 sessionInfo()
 dbDisconnect(con)
 ```
